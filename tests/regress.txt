@@ -1,0 +1,253 @@
+prog 5761
+> var 91 e
+> var 89 e
+> bindnest 1 0 1 e
+> map2 2 0 n
+> var 28 e
+> observe 2
+> stabilize
+o0 init 269
+o0 = 269
+stats 7 0 7 9 0 7 0 0 0
+> var 17 n
+> set 0 65
+> usum 0 n 4 2 5
+> join 4 6 0 e
+> map2 7 7 e
+> set 5 54
+> observe 8
+> map2 8 1 n
+> stabilize
+o1 init 303
+o0 changed 269 243
+o0 = 243
+o1 = 303
+stats 15 1 19 17 1 19 1 0 2
+> fold e 8
+> bindsel 3 8 10 n
+> onupdate 5
+> if 11 10 9 n
+> set 5 27
+> usum 3 e 10 11 4 6 9
+> set 0 9
+> observe 9
+> set 1 62
+> stabilize
+h5 necessary 27
+o2 init 324
+o0 changed 243 133
+o1 changed 303 752
+o0 = 133
+o1 = 752
+o2 = 324
+stats 19 4 31 27 4 31 3 0 5
+> map 13 3 9 n
+> bindsel 6 13 3 n
+> const 51 e
+> stabilize
+o0 = 133
+o1 = 752
+o2 = 324
+stats 19 4 31 31 4 31 3 0 5
+> bindnest 14 4 9 e
+> var 66 e
+> freeze 16 2 e
+> map2 9 16 n
+> stabilize
+o0 = 133
+o1 = 752
+o2 = 324
+stats 21 4 33 36 4 33 3 0 5
+> join 5 2 8 e
+> map 18 5 1 n
+> map2 22 22 n
+> unobserve 1
+> stabilize
+o0 = 133
+o2 = 324
+stats 21 4 33 41 4 33 3 0 5
+> join 22 21 22 e
+> onupdate 24
+> leak 2 1 n
+> if 0 25 23 e
+> observe 26
+> set 4 75
+> leak 2 4 n
+> if 14 24 24 e
+> stabilize
+h24 unnecessary
+o3 init 327
+h5 unnecessary
+o2 changed 324 170
+o0 = 133
+o2 = 170
+o3 = 327
+stats 27 6 45 52 4 45 5 1 6
+> var 48 n
+> const 83 n
+> bindsel 12 27 4 e
+> leak 2 5 e
+> onupdate 32
+> set 1 94
+> usum 0 n 6 16 29
+> map 30 5 7 e
+> onupdate 6
+> stabilize
+h32 unnecessary
+h6 unnecessary
+o0 changed 133 197
+o2 changed 170 202
+o0 = 197
+o2 = 202
+o3 = 327
+stats 30 9 52 62 7 52 6 1 7
+> join 29 33 33 n
+> leak 2 1 e
+> var 24 e
+> join 18 37 34 n
+> set 4 2
+> map2 35 37 n
+> const 39 e
+> leak 2 2 e
+> stabilize
+h6 necessary 226
+h5 necessary 27
+o2 changed 202 812
+o0 = 197
+o2 = 812
+o3 = 327
+stats 32 9 59 73 7 59 8 2 8
+> map 35 1 6 e
+> set 5 57
+> set 0 16
+> observe 42
+> set 29 8
+> observe 42
+> stabilize
+o4 init 328
+o5 init 328
+h5 changed 27 57
+o3 inv
+o0 changed 197 204
+h6 changed 226 263
+o2 changed 812 259
+o0 = 204
+o2 = 259
+o3 = inv
+o4 = 328
+o5 = 328
+stats 41 17 77 75 10 78 11 2 11
+prog 8131
+> var 80 n
+> var 68 e
+> observe 1
+> stabilize
+o0 init 68
+o0 = 68
+stats 1 0 1 2 0 1 0 0 0
+> map 1 4 2 e
+> set 0 66
+> bindsel 2 1 1 e
+> bindsel 0 0 1 n
+> bindmap 3 2 e
+> stabilize
+o0 = 68
+stats 1 0 1 9 0 1 0 0 1
+> if 5 5 4 e
+> map2 3 5 e
+> var 92 n
+> if 5 7 7 e
+> observe 9
+> if 8 7 8 e
+> stabilize
+o1 init 546
+o0 = 68
+o1 = 546
+stats 11 0 11 21 0 11 0 0 1
+> var 77 n
+> set 1 32
+> onupdate 10
+> set 11 60
+> observe 11
+> map 10 3 0 n
+> leak 5 5 n
+> freeze 5 3 e
+> onupdate 12
+> freeze 12 4 n
+> const 61 e
+> freeze 14 2 e
+> set 8 65
+> map2 14 5 n
+> map 8 3 0 n
+> map2 17 17 e
+> const 49 n
+> observe 21
+> join 19 11 20 e
+> stabilize
+h10 necessary 65
+o2 init 60
+h12 necessary 195
+o3 init 49
+o0 changed 68 32
+o1 changed 546 258
+o0 = 32
+o1 = 258
+o2 = 60
+o3 = 49
+stats 22 3 30 36 1 31 4 0 4
+> observe 22
+> bindnest 14 22 22 e
+> map2 9 5 n
+> leak 5 2 e
+> var 3 e
+> map 6 1 4 n
+> set 0 7
+> bindmap 19 10 e
+> var 14 n
+> map 26 4 1 n
+> leak 5 3 n
+> bindmap 14 31 e
+> map2 32 31 n
+> usum 2 n 32 31 7
+> stabilize
+o4 init 648
+o0 = 32
+o1 = 258
+o2 = 60
+o3 = 49
+o4 = 648
+stats 28 3 35 51 1 36 4 0 5
+> observe 34
+> map 33 2 5 n
+> leak 5 2 e
+> onupdate 27
+> set 1 82
+> map2 34 34 n
+> bindnest 20 11 36 e
+> usum 1 n 35 30 37 4
+> stabilize
+o5 inv
+h27 unnecessary
+o0 changed 32 82
+o1 changed 258 658
+o0 = 82
+o1 = 658
+o2 = 60
+o3 = 49
+o4 = 648
+o5 = inv
+stats 35 9 45 59 5 47 8 1 6
+> var 92 n
+> set 40 40
+> observe 39
+> set 29 11
+> set 8 51
+> bindsel 40 38 24 e
+> map2 6 14 n
+> bindsel 42 41 23 n
+> var 77 n
+> leak 32 4 n
+> bindnest 30 19 44 e
+> set 8 62
+> stabilize
+! undefined

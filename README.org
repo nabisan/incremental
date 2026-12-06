@@ -1,0 +1,45 @@
+#+OPTIONS: ^:nil
+
+incremental: self-adjusting computation. Build a graph of vars and derived
+nodes, observe the ones you need, set vars and stabilize: only stale
+necessary nodes recompute, once each, in height order. Recompute order,
+cutoffs, bind scopes, invalidation, update events and statistics match the
+reference incremental v0.16.1. A node is freed once its last handle drops
+and nothing needs it.
+
+Architectures: x86_64, arm64.
+
+#+begin_src rust
+let mut st = State::new();
+let qty: Vec<Var<i64>> = (0..3).map(|_| st.var(0)).collect();
+let notional: Vec<Incr<i64>> = qty
+    .iter()
+    .zip([100, 101, 102])
+    .map(|(q, px)| st.map(&q.watch(), move |q| q * px))
+    .collect();
+let total = st.sum(&notional, 0, |a, b| a + b, |a, b| a - b);
+let total = st.observe(&total);
+st.set(&qty[1], 5);
+st.stabilize();
+assert_eq!(st.value(&total), Some(&505));
+#+end_src
+
+Cutoff is Never unless set: Cutoff::equal(), Equal(fn), Custom(closure),
+Always. bind, if_ and join switch subgraphs; nodes created inside a bind's
+function are invalidated when its left side changes. value() is None for an
+invalid node. On-update handlers receive the update, not the state. A panic
+in user code poisons the state.
+
+#+begin_src sh
+make check
+make golden
+make sweep FROM=1000 N=20000
+make bench
+#+end_src
+
+golden, sweep and bench need an opam switch (SWITCH=) with incremental
+v0.16.1. tests/golden.txt holds seeded random programs with the reference's
+trace: observer values, update events and nine statistics per stabilize.
+sweep generates more programs and checks them.
+
+MIT, see LICENSE.
