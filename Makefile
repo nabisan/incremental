@@ -13,11 +13,14 @@ check:
 golden:
 	$(DUNE) ./golden.exe
 	{ $(GEN) 0 1000; for s in 4231; do $(GEN) $$s 1; done; } 2>/dev/null > tests/golden.txt
+	$(GEN) 0 1000 1 2>/dev/null > tests/golden_expert.txt
 
 sweep:
 	$(DUNE) ./golden.exe
 	mkdir -p target
 	$(GEN) $(FROM) $(N) 2>/dev/null > target/sweep.txt
+	INCR_GOLDEN=target/sweep.txt cargo test --release --test golden
+	$(GEN) $(FROM) $(N) 1 2>/dev/null > target/sweep.txt
 	INCR_GOLDEN=target/sweep.txt cargo test --release --test golden
 
 bench:

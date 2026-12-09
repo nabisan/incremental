@@ -6,8 +6,8 @@ use std::rc::Rc;
 use crate::handle::{Dropped, Drops};
 use crate::heap::{AdjustHeap, RecomputeHeap};
 use crate::node::{
-    Bind, FORCE_NECESSARY, HANDLE_DROPPED, IN_HANDLE_AFTER, IN_SCOPE, Id, Kind, NIL, NONE, Node,
-    Scope, Slot,
+    Bind, Expert, FORCE_NECESSARY, HANDLE_DROPPED, IN_HANDLE_AFTER, IN_SCOPE, Id, Kind, NIL, NONE,
+    Node, Scope, Slot,
 };
 use crate::slot::TypedSlot;
 
@@ -55,6 +55,7 @@ enum Step {
     BindLhs(u32),
     IfTest(Id),
     JoinLhs(Id),
+    Expert(u32),
 }
 
 pub struct State {
@@ -62,6 +63,8 @@ pub struct State {
     free: Vec<Id>,
     pub(crate) binds: Vec<Bind>,
     free_binds: Vec<u32>,
+    pub(crate) experts: Vec<Expert>,
+    free_experts: Vec<u32>,
     pub(crate) observers: Vec<Obs>,
     free_observers: Vec<u32>,
     recompute: RecomputeHeap,
@@ -108,6 +111,8 @@ impl State {
             free: Vec::new(),
             binds: Vec::new(),
             free_binds: Vec::new(),
+            experts: Vec::new(),
+            free_experts: Vec::new(),
             observers: Vec::new(),
             free_observers: Vec::new(),
             recompute: RecomputeHeap::new(max_height),
@@ -273,15 +278,16 @@ impl State {
             } => pick([*test_change, *branch]),
             Kind::JoinLhsChange { lhs, .. } => pick([*lhs, NIL]),
             Kind::JoinMain { lhs_change, rhs } => pick([*lhs_change, *rhs]),
+            Kind::Expert(e) => self.experts[*e as usize].children.get(i).map(|x| x.child),
             Kind::Uninitialized | Kind::Invalid | Kind::Const | Kind::Var { .. } => None,
         }
     }
 
-    fn is_necessary(&self, id: Id) -> bool {
+    pub(crate) fn is_necessary(&self, id: Id) -> bool {
         self.n(id).is_necessary()
     }
 
-    fn is_valid(&self, id: Id) -> bool {
+    pub(crate) fn is_valid(&self, id: Id) -> bool {
         self.n(id).is_valid()
     }
 
@@ -300,6 +306,7 @@ impl State {
             Kind::Invalid => false,
             Kind::Const => n.recomputed_at == NONE,
             Kind::Var { set_at } => set_at > n.recomputed_at,
+            Kind::Expert(e) if self.experts[e as usize].force_stale => true,
             _ => {
                 n.recomputed_at == NONE
                     || (0..)
@@ -362,7 +369,7 @@ impl State {
         p.index_in_child[ci] = pi;
     }
 
-    fn remove_edge(&mut self, child: Id, parent: Id, ci: usize) {
+    pub(crate) fn remove_edge(&mut self, child: Id, parent: Id, ci: usize) {
         let pi = self.n(parent).index_in_child[ci] as usize;
         let c = self.m(child);
         let last = c.parents.len() - 1;
@@ -386,7 +393,7 @@ impl State {
         }
     }
 
-    fn check_if_unnecessary(&mut self, id: Id) {
+    pub(crate) fn check_if_unnecessary(&mut self, id: Id) {
         if !self.is_necessary(id) {
             self.became_unnecessary(id);
         }
@@ -399,8 +406,14 @@ impl State {
         }
         self.m(id).height = -1;
         self.remove_children(id);
-        if matches!(self.n(id).kind, Kind::UnorderedArrayFold(_)) {
-            self.m(id).value_mut().force_full_compute();
+        match self.n(id).kind {
+            Kind::UnorderedArrayFold(_) => self.m(id).value_mut().force_full_compute(),
+            Kind::Expert(e) => {
+                let x = &mut self.experts[e as usize];
+                x.fire_all = true;
+                x.num_invalid = 0;
+            }
+            _ => {}
         }
         if self.n(id).in_heap() {
             self.recompute.remove(&mut self.nodes, id);
@@ -410,7 +423,7 @@ impl State {
         }
     }
 
-    fn invalidate(&mut self, id: Id) {
+    pub(crate) fn invalidate_node(&mut self, id: Id) {
         if !self.is_valid(id) {
             return;
         }
@@ -436,6 +449,9 @@ impl State {
             let first = std::mem::replace(&mut self.binds[b as usize].first_in_scope, NIL);
             self.invalidate_scope(first);
         }
+        if let Kind::Expert(e) = self.n(id).kind {
+            self.free_expert(e);
+        }
         self.m(id).kind = Kind::Invalid;
         for i in 0..self.n(id).parents.len() {
             let p = self.n(id).parents[i];
@@ -457,7 +473,7 @@ impl State {
             r = n.next_in_scope;
             n.next_in_scope = NIL;
             n.set(IN_SCOPE, false);
-            self.invalidate(id);
+            self.invalidate_node(id);
             if self.n(id).has(HANDLE_DROPPED) {
                 self.candidates.push(id);
             }
@@ -467,7 +483,7 @@ impl State {
     fn should_be_invalidated(&self, id: Id) -> bool {
         match &self.n(id).kind {
             Kind::Uninitialized => unreachable!("uninitialized node"),
-            Kind::Const | Kind::Var { .. } | Kind::Invalid => false,
+            Kind::Const | Kind::Var { .. } | Kind::Invalid | Kind::Expert(_) => false,
             Kind::Map(c) | Kind::ArrayFold(c) | Kind::UnorderedArrayFold(c) => {
                 c.iter().any(|c| !self.is_valid(c))
             }
@@ -481,14 +497,19 @@ impl State {
         }
     }
 
-    fn propagate_invalidity(&mut self) {
+    pub(crate) fn propagate_invalidity(&mut self) {
         // Invalidating one entry removes its children, which can make a queued entry unnecessary.
         while let Some(id) = self.propagate.pop() {
             if self.is_valid(id) {
                 if self.should_be_invalidated(id) {
-                    self.invalidate(id);
-                } else if self.is_necessary(id) && !self.n(id).in_heap() {
-                    self.recompute.add(&mut self.nodes, id);
+                    self.invalidate_node(id);
+                } else {
+                    if let Kind::Expert(e) = self.n(id).kind {
+                        self.experts[e as usize].num_invalid += 1;
+                    }
+                    if self.is_necessary(id) && !self.n(id).in_heap() {
+                        self.recompute.add(&mut self.nodes, id);
+                    }
                 }
             }
         }
@@ -502,6 +523,9 @@ impl State {
         }
         if !was_necessary {
             self.became_necessary_inner(child);
+        }
+        if let Kind::Expert(e) = self.n(parent).kind {
+            self.run_edge_callback(e, ci);
         }
     }
 
@@ -534,7 +558,7 @@ impl State {
         self.propagate_invalidity();
     }
 
-    fn add_parent(&mut self, child: Id, parent: Id, ci: usize) {
+    pub(crate) fn add_parent(&mut self, child: Id, parent: Id, ci: usize) {
         self.add_parent_without_adjusting_heights(child, parent, ci);
         if self.height(child) >= self.height(parent) {
             self.adjust_heights(child, parent);
@@ -627,6 +651,7 @@ impl State {
                 Kind::BindMain(b) => Step::Copy(self.binds[*b as usize].rhs),
                 Kind::IfThenElse { branch, .. } => Step::Copy(*branch),
                 Kind::JoinMain { rhs, .. } => Step::Copy(*rhs),
+                Kind::Expert(e) => Step::Expert(*e),
                 Kind::Freeze(c) => Step::Freeze(*c),
                 Kind::BindLhsChange(b) => Step::BindLhs(*b),
                 Kind::IfTestChange { main, .. } => Step::IfTest(*main),
@@ -643,11 +668,12 @@ impl State {
                         let changed = self.run_value(id, child);
                         self.maybe_change(id, changed)
                     } else {
-                        self.invalidate(id);
+                        self.invalidate_node(id);
                         self.propagate_invalidity();
                         None
                     }
                 }
+                Step::Expert(e) => self.recompute_expert(id, e),
                 Step::Freeze(child) => {
                     let changed = self.run_value(id, child);
                     if self.n(id).value().froze() {
@@ -707,6 +733,90 @@ impl State {
         }
     }
 
+    pub(crate) fn alloc_expert(&mut self) -> u32 {
+        let x = Expert {
+            fire_all: true,
+            ..Expert::default()
+        };
+        if let Some(e) = self.free_experts.pop() {
+            self.experts[e as usize] = x;
+            e
+        } else {
+            self.experts.push(x);
+            u32::try_from(self.experts.len() - 1).expect("expert count")
+        }
+    }
+
+    fn free_expert(&mut self, e: u32) {
+        let x = std::mem::take(&mut self.experts[e as usize]);
+        for edge in &x.children {
+            edge.index.set(NIL);
+        }
+        self.free_experts.push(e);
+        drop(x);
+    }
+
+    fn call_edge(&mut self, e: u32, ci: usize) {
+        let child = self.experts[e as usize].children[ci].child;
+        let value = match &self.nodes[child as usize].slot {
+            Slot::Value(v) => v.value_any(),
+            Slot::Empty | Slot::Select(_) => None,
+        };
+        if let Some(v) = value {
+            (self.experts[e as usize].children[ci].on_change)(v);
+        }
+    }
+
+    fn run_edge_callback(&mut self, e: u32, ci: usize) {
+        if !self.experts[e as usize].fire_all {
+            self.call_edge(e, ci);
+        }
+    }
+
+    fn notify_expert(&mut self, parent: Id, ci: u32) {
+        if let Kind::Expert(e) = self.n(parent).kind {
+            self.run_edge_callback(e, ci as usize);
+        }
+    }
+
+    fn recompute_expert(&mut self, id: Id, e: u32) -> Option<Id> {
+        if self.experts[e as usize].num_invalid > 0 {
+            self.invalidate_node(id);
+            self.propagate_invalidity();
+            return None;
+        }
+        let x = &mut self.experts[e as usize];
+        x.force_stale = false;
+        if std::mem::take(&mut x.fire_all) {
+            for ci in 0..self.experts[e as usize].children.len() {
+                self.call_edge(e, ci);
+            }
+        }
+        let changed = self.run_value(id, NIL);
+        self.maybe_change(id, changed)
+    }
+
+    pub(crate) fn add_to_heap(&mut self, id: Id) {
+        if self.is_necessary(id) && !self.n(id).in_heap() {
+            self.recompute.add(&mut self.nodes, id);
+        }
+    }
+
+    pub(crate) fn swap_children_except_in_kind(&mut self, parent: Id, c1: usize, c2: usize) {
+        let Kind::Expert(e) = self.n(parent).kind else {
+            unreachable!("swap on a node that is not an expert")
+        };
+        let (k1, k2) = {
+            let x = &self.experts[e as usize];
+            (x.children[c1].child, x.children[c2].child)
+        };
+        let p1 = self.n(parent).index_in_child[c1] as usize;
+        let p2 = self.n(parent).index_in_child[c2] as usize;
+        self.m(k1).index_in_parent[p1] = u32::try_from(c2).expect("child index");
+        self.m(k2).index_in_parent[p2] = u32::try_from(c1).expect("child index");
+        self.m(parent).index_in_child.swap(c1, c2);
+    }
+
     fn notify_fold(&mut self, parent: Id, child: Id) {
         if !matches!(self.n(parent).kind, Kind::UnorderedArrayFold(_)) {
             return;
@@ -731,7 +841,9 @@ impl State {
             Kind::BindMain(b) => h > self.height(self.binds[*b as usize].lhs_change),
             Kind::IfThenElse { test_change, .. } => h > self.height(*test_change),
             Kind::JoinMain { lhs_change, .. } => h > self.height(*lhs_change),
-            Kind::Map(_) | Kind::ArrayFold(_) | Kind::UnorderedArrayFold(_) => false,
+            Kind::Map(_) | Kind::ArrayFold(_) | Kind::UnorderedArrayFold(_) | Kind::Expert(_) => {
+                false
+            }
             Kind::Uninitialized | Kind::Invalid | Kind::Const | Kind::Var { .. } => {
                 unreachable!("node without children as a parent")
             }
@@ -755,12 +867,14 @@ impl State {
             for i in 1..np {
                 let p = self.n(id).parents[i];
                 self.notify_fold(p, id);
+                self.notify_expert(p, self.n(id).index_in_parent[i]);
                 if !self.n(p).in_heap() {
                     self.recompute.add(&mut self.nodes, p);
                 }
             }
             let p = self.n(id).parents[0];
             self.notify_fold(p, id);
+            self.notify_expert(p, self.n(id).index_in_parent[0]);
             if !self.n(p).in_heap() {
                 if self.can_recompute_now(id, p) {
                     self.stats.recomputed_directly_because_one_child += 1;
@@ -952,6 +1066,9 @@ impl State {
     }
 
     fn release(&mut self, id: Id) {
+        if let Kind::Expert(e) = self.n(id).kind {
+            self.free_expert(e);
+        }
         let b = self.n(id).bind;
         if b != NIL {
             let mut r = std::mem::replace(&mut self.binds[b as usize].first_in_scope, NIL);

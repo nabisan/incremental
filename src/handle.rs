@@ -60,6 +60,52 @@ impl<T> Clone for Incr<T> {
     }
 }
 
+impl<T> Incr<T> {
+    pub fn downgrade(&self) -> Weak<T> {
+        Weak {
+            id: self.id,
+            gen_: self.gen_,
+            h: Rc::downgrade(&self.h),
+            _t: PhantomData,
+        }
+    }
+}
+
+pub struct Weak<T> {
+    id: Id,
+    gen_: u32,
+    h: std::rc::Weak<Handle>,
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> Weak<T> {
+    pub fn upgrade(&self) -> Option<Incr<T>> {
+        self.h.upgrade().map(|h| Incr {
+            id: self.id,
+            gen_: self.gen_,
+            h,
+            _t: PhantomData,
+        })
+    }
+}
+
+impl<T> Clone for Weak<T> {
+    fn clone(&self) -> Weak<T> {
+        Weak {
+            id: self.id,
+            gen_: self.gen_,
+            h: self.h.clone(),
+            _t: PhantomData,
+        }
+    }
+}
+
+impl<T> fmt::Debug for Weak<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "weak n{}", self.id)
+    }
+}
+
 impl<T> PartialEq for Incr<T> {
     fn eq(&self, other: &Incr<T>) -> bool {
         self.id == other.id && self.gen_ == other.gen_

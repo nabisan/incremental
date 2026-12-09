@@ -1,3 +1,7 @@
+use std::any::Any;
+use std::cell::Cell;
+use std::rc::Rc;
+
 use crate::slot::ValueSlot;
 use crate::state::State;
 
@@ -74,6 +78,7 @@ pub(crate) enum Kind {
     IfThenElse { test_change: Id, branch: Id },
     JoinLhsChange { lhs: Id, main: Id },
     JoinMain { lhs_change: Id, rhs: Id },
+    Expert(u32),
 }
 
 pub(crate) type Select = Box<dyn FnMut(&mut State) -> Id>;
@@ -82,6 +87,22 @@ pub(crate) enum Slot {
     Empty,
     Value(Box<dyn ValueSlot>),
     Select(Select),
+}
+
+pub(crate) type OnChange = Box<dyn FnMut(&dyn Any)>;
+
+pub(crate) struct Edge {
+    pub(crate) child: Id,
+    pub(crate) index: Rc<Cell<u32>>,
+    pub(crate) on_change: OnChange,
+}
+
+#[derive(Default)]
+pub(crate) struct Expert {
+    pub(crate) children: Vec<Edge>,
+    pub(crate) force_stale: bool,
+    pub(crate) num_invalid: u32,
+    pub(crate) fire_all: bool,
 }
 
 #[derive(Debug)]

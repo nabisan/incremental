@@ -4,14 +4,22 @@ use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+use incremental::expert::{Dep, Node};
 use incremental::{Cutoff, FoldUpdate, Incr, NodeUpdate, Observer, State, Update, Var};
 
 const GOLDEN: &str = include_str!("golden.txt");
+const GOLDEN_EXPERT: &str = include_str!("golden_expert.txt");
 const REGRESS: &str = include_str!("regress.txt");
 const M: i64 = 997;
 
 type Log = Rc<RefCell<Vec<String>>>;
 type Leak = Rc<RefCell<Option<Incr<i64>>>>;
+
+struct Expert {
+    node: Node<i64>,
+    acc: Rc<RefCell<i64>>,
+    deps: Vec<Dep>,
+}
 
 fn cut<T: PartialEq + 'static>(e: bool) -> Cutoff<T> {
     if e { Cutoff::equal() } else { Cutoff::Never }
@@ -19,7 +27,7 @@ fn cut<T: PartialEq + 'static>(e: bool) -> Cutoff<T> {
 
 fn equal(op: &[&str]) -> bool {
     match op {
-        ["fold", c, ..] | ["usum" | "ucount", _, c, ..] => *c == "e",
+        ["fold" | "expert", c, ..] | ["usum" | "ucount", _, c, ..] => *c == "e",
         _ => op.last().is_some_and(|&c| c == "e"),
     }
 }
@@ -35,6 +43,7 @@ struct Prog {
     vars: HashMap<usize, Var<i64>>,
     leaks: HashMap<usize, Leak>,
     observers: Vec<Option<Observer<i64>>>,
+    experts: Vec<Expert>,
     log: Log,
 }
 
@@ -58,6 +67,29 @@ impl Prog {
                 self.s.set(v, num(x));
             }
             ["stabilize"] => self.stabilize(out),
+            ["expdep", i, a] => self.add_dep(num(i), a),
+            ["exprm", i, j] => {
+                let x = &mut self.experts[num::<usize>(i)];
+                let d = x.deps.remove(num(j));
+                self.s.remove_dependency(&x.node, &d);
+            }
+            ["expstale", i] => self.s.make_stale(&self.experts[num::<usize>(i)].node),
+            ["expert", _, kids @ ..] => {
+                let acc = Rc::new(RefCell::new(0));
+                let a = Rc::clone(&acc);
+                let node = self.s.expert(move |_| *a.borrow());
+                let watch = node.watch();
+                self.experts.push(Expert {
+                    node,
+                    acc,
+                    deps: Vec::new(),
+                });
+                let i = self.experts.len() - 1;
+                for k in kids {
+                    self.add_dep(i, k);
+                }
+                self.push(watch, op);
+            }
             _ => {
                 let n = self.node(op);
                 self.push(n, op);
@@ -177,6 +209,18 @@ impl Prog {
         }
     }
 
+    fn add_dep(&mut self, i: usize, a: &str) {
+        let tag: i64 = num(a);
+        let child = self.get(a);
+        let x = &mut self.experts[i];
+        let acc = Rc::clone(&x.acc);
+        let d = self.s.add_dependency(&x.node, &child, move |&v| {
+            let mut acc = acc.borrow_mut();
+            *acc = (*acc * 31 + v + tag) % M;
+        });
+        x.deps.push(d);
+    }
+
     fn observe(&mut self, a: &str) {
         let i = self.observers.len();
         let o = self.s.observe(&self.get(a));
@@ -251,7 +295,12 @@ fn matches_ocaml() {
     let file = std::env::var("INCR_GOLDEN")
         .ok()
         .map(|p| std::fs::read_to_string(p).unwrap());
-    replay(file.as_deref().unwrap_or(GOLDEN));
+    if let Some(f) = file.as_deref() {
+        replay(f);
+    } else {
+        replay(GOLDEN);
+        replay(GOLDEN_EXPERT);
+    }
     replay(REGRESS);
 }
 

@@ -2,7 +2,7 @@ open Core
 
 let m = 997
 
-let program seed =
+let program ~expert seed =
   let module I = Incremental.Make () in
   let rng = Random.State.make [| seed |] in
   let r n = Random.State.int rng n in
@@ -10,6 +10,7 @@ let program seed =
   let vars = Queue.create () in
   let leaks = Hashtbl.create (module Int) in
   let observers = Queue.create () in
+  let experts = Queue.create () in
   let cut (type a) e : a I.Cutoff.t = if e then I.Cutoff.of_equal phys_equal else I.Cutoff.never in
   let cs e = if e then "e" else "n" in
   let push n e =
@@ -61,8 +62,59 @@ let program seed =
         | Error _ -> printf "o%d = inv\n" i));
     stats ()
   in
+  let add_dep (x, acc, deps, _) a =
+    let tag = a in
+    let d =
+      I.Expert.Dependency.create (get a) ~on_change:(fun v ->
+        acc := ((!acc * 31) + v + tag) % m)
+    in
+    I.Expert.Node.add_dependency x d;
+    deps := !deps @ [ d ]
+  in
+  let gen_expert () =
+    match r 10 with
+    | n when n < 4 ->
+      let e = Random.State.bool rng in
+      let k = kids () in
+      op "expert %s %s" (cs e) (ints k);
+      let acc = ref 0 in
+      let x = I.Expert.Node.create (fun () -> !acc) in
+      let entry = x, acc, ref [], Queue.length table in
+      Queue.enqueue experts entry;
+      List.iter k ~f:(add_dep entry);
+      push (I.Expert.Node.watch x) e
+    | n when n < 7 ->
+      if not (Queue.is_empty experts)
+      then (
+        let i = r (Queue.length experts) in
+        let ((_, _, _, below) as entry) = Queue.get experts i in
+        if below > 0
+        then (
+          let a = r below in
+          op "expdep %d %d" i a;
+          add_dep entry a))
+    | n when n < 9 ->
+      if not (Queue.is_empty experts)
+      then (
+        let i = r (Queue.length experts) in
+        let x, _, deps, _ = Queue.get experts i in
+        if not (List.is_empty !deps)
+        then (
+          let j = r (List.length !deps) in
+          op "exprm %d %d" i j;
+          I.Expert.Node.remove_dependency x (List.nth_exn !deps j);
+          deps := List.filteri !deps ~f:(fun k _ -> k <> j)))
+    | _ ->
+      if not (Queue.is_empty experts)
+      then (
+        let i = r (Queue.length experts) in
+        let x, _, _, _ = Queue.get experts i in
+        op "expstale %d" i;
+        I.Expert.Node.make_stale x)
+  in
   let gen () =
-    match r 100 with
+    match if expert then r 110 else r 100 with
+    | n when n >= 100 -> gen_expert ()
     | n when n < 8 -> var ()
     | n when n < 10 ->
       let v = r 100 in
@@ -253,7 +305,8 @@ let program seed =
 let () =
   let arg i d = if Array.length (Sys.get_argv ()) > i then Int.of_string (Sys.get_argv ()).(i) else d in
   let first = arg 1 0 in
+  let expert = arg 3 0 = 1 in
   for seed = first to first + arg 2 300 - 1 do
-    program seed
+    program ~expert seed
   done
 ;;

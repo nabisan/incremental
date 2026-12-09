@@ -192,6 +192,7 @@ pub(crate) enum Compute<T> {
         froze: bool,
     },
     Fold(Box<dyn Folder<T>>),
+    Expert(Box<dyn FnMut(&mut State) -> T>),
 }
 
 pub(crate) struct TypedSlot<T> {
@@ -290,6 +291,7 @@ impl<T: 'static> ValueSlot for TypedSlot<T> {
                 v
             }
             Compute::Fold(f) => f.compute(s),
+            Compute::Expert(f) => f(s),
         };
         match &self.value {
             Some(old) if self.cutoff.should_cutoff(old, &new) => {
