@@ -1,4 +1,4 @@
-## Unreleased
+## Release v0.2.0
 
 - Expert nodes: `State::expert`, `add_dependency` with an on-change
   callback, `remove_dependency`, `make_stale` and `invalidate`;
